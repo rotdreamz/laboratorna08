@@ -1,14 +1,16 @@
+import os
+import sqlite3
 from flask import Flask, render_template
 from flasgger import Swagger
-from models import close_db, init_db
+from models import close_db, init_db, get_db
 from routes.feedback import feedback_bp
 from routes.shop import shop_bp
 from routes.admin import admin_bp
 from routes.api import api_bp
 
 app = Flask(__name__)
-app.config['DATABASE'] = 'db.sqlite'
-app.config['SECRET_KEY'] = 'change-me'   # потрібен для session і flash
+app.config['DATABASE'] = os.environ.get('DATABASE_PATH', 'data/database.db')
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'dev-secret-key')   # потрібен для session і flash
 
 app.json.ensure_ascii = False   # щоб українська в JSON не перетворювалась на \u04...
 
@@ -62,9 +64,10 @@ app.register_blueprint(shop_bp)
 app.register_blueprint(admin_bp, url_prefix='/admin')
 app.register_blueprint(api_bp)
 
+os.makedirs(os.path.dirname(app.config['DATABASE']) or '.', exist_ok=True)
+
 with app.app_context():
     init_db()
-
 
 @app.route('/')
 def index():
@@ -75,6 +78,14 @@ def index():
 def api_demo():
     return render_template('api-demo.html')
 
+@app.route('/health')
+def health():
+    try:
+        get_db().execute('SELECT 1')
+        return {'status': 'healthy', 'database': 'connected'}, 200
+    except sqlite3.Error as e:
+        return {'status': 'unhealthy', 'error': str(e)}, 500
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    app.run(host='0.0.0.0', port=5000,
+            debug=os.environ.get('FLASK_DEBUG') == '1')
